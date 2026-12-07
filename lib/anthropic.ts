@@ -14,9 +14,28 @@ import { getSettings } from "@/lib/settings";
 export const ANTHROPIC_MODEL =
   process.env.ANTHROPIC_MODEL?.trim() || "claude-haiku-5-5";
 
+// Stronger model for the few tasks where the owner reads the output or
+// accuracy matters more than cost: chat replies, friendly replies,
+// "ask your chats" answers and task extraction. Everything else
+// (classification, summaries, rules, ...) stays on ANTHROPIC_MODEL.
+// Set ANTHROPIC_SMART_MODEL=off to use ANTHROPIC_MODEL for these too.
+const smartEnv = process.env.ANTHROPIC_SMART_MODEL?.trim();
+export const ANTHROPIC_SMART_MODEL =
+  smartEnv === "off" ? null : smartEnv || "claude-sonnet-5-5";
+const SMART_PURPOSES = new Set(["ai_chat", "friendly_reply", "ask", "extract"]);
+
+/** Claude models to try first for a purpose, best first. */
+export function anthropicModelsFor(purpose: string): string[] {
+  if (ANTHROPIC_SMART_MODEL && SMART_PURPOSES.has(purpose)) {
+    return [ANTHROPIC_SMART_MODEL, ANTHROPIC_MODEL];
+  }
+  return [ANTHROPIC_MODEL];
+}
+
 // Prices per million tokens (prompts up to 100K tokens).
 const RATES: Record<string, { in: number; out: number }> = {
   "claude-haiku-5-5": { in: 0.1, out: 0.5 },
+  "claude-sonnet-5-5": { in: 2.0, out: 10.0 },
 };
 
 export function anthropicEnabled(): boolean {
@@ -68,7 +87,7 @@ export type AnthropicResult = {
 
 /**
  * Same message shape the OpenRouter path uses. System messages become the
- * top-level `system`. No temperature/top_p: Haiku 5.5 rejects them. Thinking
+ * top-level `system`. No temperature/top_p: Haiku/Sonnet 5.5 reject them. Thinking
  * stays adaptive at low effort, so max_tokens gets extra room for it.
  */
 export async function callAnthropic(
@@ -92,6 +111,9 @@ export async function callAnthropic(
       output_config: { effort: "low" },
       messages: turns,
     });
+    // A safety decline comes back as HTTP 200 with no answer: treat it as a
+    // failure so the caller moves on to the next model in its list.
+    if (res.stop_reason === "refusal") throw new Error(`${model} declined the request (refusal)`);
     const text = res.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
       .map((b) => b.text)

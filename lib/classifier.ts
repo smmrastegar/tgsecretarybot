@@ -6,7 +6,7 @@ import { findKnowledgeMatches, recordAiUsage, getBoardPromptForChat } from "./db
 import { downloadTelegramFile } from "./stt";
 import { assertOpenrouterBudget } from "./openrouter-budget";
 import { isTransientDbError } from "./pg-driver";
-import { ANTHROPIC_MODEL, anthropicEnabled, callAnthropic, isDirectAnthropicModel } from "./anthropic";
+import { anthropicModelsFor, anthropicEnabled, callAnthropic, isDirectAnthropicModel } from "./anthropic";
 
 import { reportError, reportWarn } from "./report";
 import {
@@ -211,9 +211,10 @@ async function callOpenRouter(
   await assertOpenrouterBudget();
 
   const requested = await modelsToTry(opts.purpose);
-  // With ANTHROPIC_API_KEY set, Claude goes first; the OpenRouter list
+  // With ANTHROPIC_API_KEY set, Claude goes first (Sonnet then Haiku for
+  // chat/extract, Haiku for the rest); the OpenRouter list
   // stays behind it as the fallback (e.g. when the Anthropic credit is gone).
-  if (anthropicEnabled()) requested.unshift(ANTHROPIC_MODEL);
+  if (anthropicEnabled()) requested.unshift(...anthropicModelsFor(opts.purpose));
   const seen = new Set<string>();
   const models = requested
     .map(resolveModel)
