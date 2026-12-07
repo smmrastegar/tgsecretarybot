@@ -6,6 +6,7 @@ import { findKnowledgeMatches, recordAiUsage, getBoardPromptForChat } from "./db
 import { downloadTelegramFile } from "./stt";
 import { assertOpenrouterBudget } from "./openrouter-budget";
 import { isTransientDbError } from "./pg-driver";
+import { ANTHROPIC_MODEL, anthropicEnabled, callAnthropic, isDirectAnthropicModel } from "./anthropic";
 
 import { reportError, reportWarn } from "./report";
 import {
@@ -210,12 +211,40 @@ async function callOpenRouter(
   await assertOpenrouterBudget();
 
   const requested = await modelsToTry(opts.purpose);
+  // With ANTHROPIC_API_KEY set, Claude goes first; the OpenRouter list
+  // stays behind it as the fallback (e.g. when the Anthropic credit is gone).
+  if (anthropicEnabled()) requested.unshift(ANTHROPIC_MODEL);
   const seen = new Set<string>();
   const models = requested
     .map(resolveModel)
     .filter((m) => (seen.has(m) ? false : seen.add(m)));
   let lastErr: unknown = null;
   for (const model of models) {
+    if (isDirectAnthropicModel(model)) {
+      if (!anthropicEnabled()) continue;
+      try {
+        const r = await callAnthropic(model, messages, opts.maxTokens ?? 200);
+        recordAiUsage({
+          chatId: opts.chatId ?? null,
+          businessConnectionId: opts.businessConnectionId ?? null,
+          model,
+          purpose: opts.purpose,
+          promptTokens: r.promptTokens,
+          completionTokens: r.completionTokens,
+          totalTokens: r.promptTokens + r.completionTokens,
+          costUsd: r.costUsd,
+        }).catch((err) =>
+          isTransientDbError(err)
+            ? reportWarn("classifier", "[ai_usage] record skipped (transient DB)")
+            : reportError("classifier", "[ai_usage] record failed:", err),
+        );
+        return r.text;
+      } catch (err) {
+        lastErr = err;
+        reportWarn("classifier", `[ai] ${model} failed: ${(err as Error)?.message?.slice(0, 200)}, trying next.`);
+        continue;
+      }
+    }
     const body: Record<string, unknown> = {
       model,
       temperature: opts.temperature ?? 0,
