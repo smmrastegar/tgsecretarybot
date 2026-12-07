@@ -424,6 +424,8 @@ const GROUPS: Group[] = [
 ];
 
 const KNOWN_MODELS: Array<{ id: string; in: number; out: number; label: string }> = [
+  { id: "claude-haiku-5-5", in: 0.1, out: 0.5, label: "Claude Haiku 5.5 (direct, needs ANTHROPIC_API_KEY)" },
+  { id: "claude-sonnet-5-5", in: 2.0, out: 10.0, label: "Claude Sonnet 5.5 (direct, needs ANTHROPIC_API_KEY)" },
   { id: "google/gemini-2.5-flash-lite", in: 0.1, out: 0.4, label: "Gemini 2.5 Flash Lite" },
   { id: "google/gemini-2.5-flash", in: 0.3, out: 2.5, label: "Gemini 2.5 Flash" },
   { id: "google/gemini-2.5-pro", in: 1.25, out: 10.0, label: "Gemini 2.5 Pro" },
